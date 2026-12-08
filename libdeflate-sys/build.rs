@@ -36,6 +36,11 @@ fn main() {
             "libdeflate/lib/zlib_decompress.c",
         ])
         .include("libdeflate")
+        // C11, as the CMake build of libdeflate sets. Without it MSVC
+        // neither supports `<stdatomic.h>` nor defines
+        // `__STDC_NO_ATOMICS__`, by which libdeflate falls back to
+        // `volatile`, so the build stops in `vcruntime_c11_stdatomic.h`.
+        .std("c11")
         .warnings(false)
         .out_dir(dst.join("lib"));
 
