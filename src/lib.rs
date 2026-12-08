@@ -69,6 +69,9 @@ use libdeflate_sys::{libdeflate_decompressor,
                             libdeflate_gzip_decompress,
                             libdeflate_zlib_decompress,
                             libdeflate_deflate_decompress,
+                            libdeflate_gzip_decompress_ex,
+                            libdeflate_zlib_decompress_ex,
+                            libdeflate_deflate_decompress_ex,
                             libdeflate_result,
                             libdeflate_result_LIBDEFLATE_SUCCESS,
                             libdeflate_result_LIBDEFLATE_BAD_DATA,
@@ -137,6 +140,41 @@ impl Error for DecompressionError {}
 
 /// A result returned by decompression methods
 type DecompressionResult<T> = std::result::Result<T, DecompressionError>;
+
+/// The sizes of a decompression by one of the `*_decompress_ex`
+/// methods of a [`Decompressor`](struct.Decompressor.html).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecompressedSizes {
+    /// The bytes at the start of the input that the compressed data
+    /// took, its header and footer included. Data that follows them,
+    /// such as a further gzip member, is left unread.
+    pub in_bytes: usize,
+    /// The decompressed bytes written into the output.
+    pub out_bytes: usize,
+}
+
+/// The sizes that a `libdeflate_*_decompress_ex` function returned
+/// as `ret`, `in_nbytes` and `out_nbytes`.
+fn decompressed_sizes(ret: libdeflate_result,
+                      in_nbytes: usize,
+                      out_nbytes: usize,
+                      function: &str) -> DecompressionResult<DecompressedSizes> {
+    #[allow(non_upper_case_globals)]
+    match ret {
+        libdeflate_result_LIBDEFLATE_SUCCESS => {
+            Ok(DecompressedSizes { in_bytes: in_nbytes, out_bytes: out_nbytes })
+        },
+        libdeflate_result_LIBDEFLATE_BAD_DATA => {
+            Err(DecompressionError::BadData)
+        },
+        libdeflate_result_LIBDEFLATE_INSUFFICIENT_SPACE => {
+            Err(DecompressionError::InsufficientSpace)
+        },
+        _ => {
+            panic!("{} returned an unknown error type: this is an internal bug that **must** be fixed", function);
+        }
+    }
+}
 
 impl Default for Decompressor {
     fn default() -> Self {
@@ -270,6 +308,67 @@ impl Decompressor {
                 }
             }
         }
+    }
+
+    /// Decompresses the [`gzip`](https://tools.ietf.org/html/rfc1952)
+    /// member at the start of `gz_data` into `out`, like
+    /// [`gzip_decompress`](#method.gzip_decompress), and also returns
+    /// how many bytes of `gz_data` the member took, so that a caller
+    /// can tell whether further members follow it.
+    pub fn gzip_decompress_ex(&mut self,
+                              gz_data: &[u8],
+                              out: &mut [u8]) -> DecompressionResult<DecompressedSizes> {
+        let (mut in_nbytes, mut out_nbytes) = (0, 0);
+        let ret = unsafe {
+            libdeflate_gzip_decompress_ex(self.p.as_ptr(),
+                                          gz_data.as_ptr() as *const std::ffi::c_void,
+                                          gz_data.len(),
+                                          out.as_mut_ptr() as *mut std::ffi::c_void,
+                                          out.len(),
+                                          &mut in_nbytes,
+                                          &mut out_nbytes)
+        };
+        decompressed_sizes(ret, in_nbytes, out_nbytes, "libdeflate_gzip_decompress_ex")
+    }
+
+    /// Decompresses the [`zlib`](https://www.ietf.org/rfc/rfc1950.txt)
+    /// stream at the start of `zlib_data` into `out`, like
+    /// [`zlib_decompress`](#method.zlib_decompress), and also returns
+    /// how many bytes of `zlib_data` the stream took.
+    pub fn zlib_decompress_ex(&mut self,
+                              zlib_data: &[u8],
+                              out: &mut [u8]) -> DecompressionResult<DecompressedSizes> {
+        let (mut in_nbytes, mut out_nbytes) = (0, 0);
+        let ret = unsafe {
+            libdeflate_zlib_decompress_ex(self.p.as_ptr(),
+                                          zlib_data.as_ptr() as *const std::ffi::c_void,
+                                          zlib_data.len(),
+                                          out.as_mut_ptr() as *mut std::ffi::c_void,
+                                          out.len(),
+                                          &mut in_nbytes,
+                                          &mut out_nbytes)
+        };
+        decompressed_sizes(ret, in_nbytes, out_nbytes, "libdeflate_zlib_decompress_ex")
+    }
+
+    /// Decompresses the DEFLATE stream at the start of `deflate_data`
+    /// into `out`, like [`deflate_decompress`](#method.deflate_decompress),
+    /// and also returns how many bytes of `deflate_data` the stream
+    /// took.
+    pub fn deflate_decompress_ex(&mut self,
+                                 deflate_data: &[u8],
+                                 out: &mut [u8]) -> DecompressionResult<DecompressedSizes> {
+        let (mut in_nbytes, mut out_nbytes) = (0, 0);
+        let ret = unsafe {
+            libdeflate_deflate_decompress_ex(self.p.as_ptr(),
+                                             deflate_data.as_ptr() as *const std::ffi::c_void,
+                                             deflate_data.len(),
+                                             out.as_mut_ptr() as *mut std::ffi::c_void,
+                                             out.len(),
+                                             &mut in_nbytes,
+                                             &mut out_nbytes)
+        };
+        decompressed_sizes(ret, in_nbytes, out_nbytes, "libdeflate_deflate_decompress_ex")
     }
 }
 

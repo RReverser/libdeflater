@@ -5,7 +5,7 @@ use std::io::Read;
 use std::vec::Vec;
 use std::error::Error;
 use std::thread;
-use libdeflater::{Compressor, CompressionLvl, CompressionError, Decompressor, DecompressionError, CompressionLvlError};
+use libdeflater::{Compressor, CompressionLvl, CompressionError, Decompressor, DecompressionError, DecompressedSizes, CompressionLvlError};
 use flate2;
 
 
@@ -189,6 +189,40 @@ fn test_calling_gzip_decompress_with_oversized_buf_returns_correct_size() {
     };
 
     assert_eq!(sz, fixture_content_size());
+}
+
+#[test]
+fn test_calling_gzip_decompress_ex_on_two_members_returns_the_size_of_the_first() {
+    let member = read_fixture_gz();
+    let two_members = [member.as_slice(), member.as_slice()].concat();
+    let mut decompressor = Decompressor::new();
+    let mut decompressed = vec![0; 2*fixture_content_size()];
+    let sizes = decompressor.gzip_decompress_ex(&two_members, &mut decompressed).unwrap();
+
+    assert_eq!(sizes, DecompressedSizes { in_bytes: member.len(), out_bytes: fixture_content_size() });
+    assert_eq!(&decompressed[..sizes.out_bytes], read_fixture_content().as_slice());
+}
+
+#[test]
+fn test_calling_zlib_decompress_ex_returns_the_bytes_of_the_stream() {
+    let stream = read_fixture_zlib();
+    let followed = [stream.as_slice(), b"after"].concat();
+    let mut decompressor = Decompressor::new();
+    let mut decompressed = vec![0; fixture_content_size()];
+    let sizes = decompressor.zlib_decompress_ex(&followed, &mut decompressed).unwrap();
+
+    assert_eq!(sizes, DecompressedSizes { in_bytes: stream.len(), out_bytes: fixture_content_size() });
+}
+
+#[test]
+fn test_calling_deflate_decompress_ex_returns_the_bytes_of_the_stream() {
+    let stream = read_fixture_deflate();
+    let followed = [stream.as_slice(), b"after"].concat();
+    let mut decompressor = Decompressor::new();
+    let mut decompressed = vec![0; fixture_content_size()];
+    let sizes = decompressor.deflate_decompress_ex(&followed, &mut decompressed).unwrap();
+
+    assert_eq!(sizes, DecompressedSizes { in_bytes: stream.len(), out_bytes: fixture_content_size() });
 }
 
 #[test]
